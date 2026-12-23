@@ -17,7 +17,7 @@ AI 関連の公式発表を、発表からなるべく早く Discord へ通知�
 ## Alignment with Product Vision
 
 - product.md「技術トレンドの把握を日常のワークフローにする」の延長
-- 既存のイベント駆動構成を活かす。`rss.items` を読む **3 つ目の consumer group(`alert`)** を足し、sink / live には手を入れない
+- 既存のイベント駆動構成を活かす。`rss.items` を読む **3 つ目の consumer group(`alert`)** を足す。sink には手を入れず、live は重複配信の除外だけを加える
 - CNCF ダイジェスト(spec `cncf-digest`)と同じく、専用カテゴリ・専用チャンネル・独立トグルとする
 
 ## 対象の情報源

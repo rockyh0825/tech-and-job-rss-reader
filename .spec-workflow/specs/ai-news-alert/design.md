@@ -11,7 +11,7 @@ feeds.toml (category = "ai", interval-minutes = 5 | 10)
                     └ HtmlListFeedParser(Anthropic)
   → Kafka(rss.items)
        ├─ sink  → DB                                     ← 無変更
-       ├─ live  → SSE                                    ← 無変更
+       ├─ live  → SSE                                    ← 配信済み guid の除外を追加
        └─ alert → AlertConsumer(新規の consumer group)
                     → SendAiAlertUseCase
                         ├ AiAlertPolicy(即通知するかの判定)
@@ -96,6 +96,8 @@ interval-minutes = 10
 
 トラフィックを減らす効果は変わらず、再 publish の量も `max-entry-age-days` で絞られる。相手が `ETag` 等を返さなければ、毎回全文を取得する。
 
+ただし、副作用として Web のリアルタイム表示への対策が要る。`live` は届いた item をすべて SSE に流し、画面側も重複を除かずに最新 20 件を並べる。5 分ごとに AI 記事が全件流れると、表示が AI 記事で埋まってしまう。そこで `SseBroadcaster` に、**配信済み guid を直近 5,000 件までメモリに保持し、既に流したものは送らない**処理を加える。既存フィードが 15 分ごとに再表示される現状の挙動も、これで解消する。
+
 ### 5. `alert` は `latest` から読み、投稿済みは共有テーブルで見る
 
 - コンテナファクトリは `liveKafkaListenerContainerFactory` を共用する(1 件ずつ・`latest`)。groupId は `alert`
@@ -135,6 +137,7 @@ interval-minutes = 10
 - `fetch/infrastructure/RomeFeedParser.kt` / `fetch/application/FetchFeedsUseCase.kt`
 - `notify/infrastructure/DiscordPoster.kt`(導線を省略可能に)
 - `notify/ConditionalOnAnyNotifyEnabled.kt`
+- `live/application/SseBroadcaster.kt`(配信済み guid の除外)
 - `application.yml` / `feeds.toml` / `docs/notify.md`
 
 **Flyway マイグレーション: なし**
@@ -154,5 +157,6 @@ interval-minutes = 10
 - `HtmlListFeedParserTest`: 実ページを保存した HTML で検証する。`/news/` 以外のリンクを拾えること、0 件で例外になることを含める
 - `ConditionalFeedClientTest`: 200 → 304 で前回の結果が返ること、`ETag` のない応答では毎回取得することを、ローカルの HTTP サーバーで検証する
 - `FetchBackoffTest`: 延長・上限・復帰・`Retry-After`
+- `SseBroadcasterTest`: 同じ guid は 1 度しか配信しないこと、保持件数を超えたら古い guid から忘れること
 - `AlertConsumer`: EmbeddedKafka で、同じ item が 2 回流れても投稿が 1 回であること、投稿失敗後の再配信で投稿されることを検証する
 - `NotifyFeatureToggleTest`: 「AI のみ」の構成を追加する
