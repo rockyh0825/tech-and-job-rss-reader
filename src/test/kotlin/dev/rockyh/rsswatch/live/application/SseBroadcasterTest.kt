@@ -1,6 +1,8 @@
 package dev.rockyh.rsswatch.live.application
 
+import dev.rockyh.rsswatch.shared.contract.RssItem
 import java.io.IOException
+import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
@@ -103,5 +105,54 @@ class SseBroadcasterTest {
         broadcaster.broadcast("event")
 
         assertEquals(0, broadcaster.clientCount())
+    }
+
+    private fun json(guid: String, title: String = "t") =
+        RssItem(guid, "feed", "ai", title, "https://example.com", "", null, Instant.EPOCH, emptyList()).toJson()
+
+    /** 初期コメントを除いた、item イベントの受信数。 */
+    private fun RecordingEmitter.itemCount() = sentData.size - 1
+
+    @Test
+    fun broadcasts_each_guid_only_once() {
+        val broadcaster = SseBroadcaster()
+        val emitter = RecordingEmitter()
+        broadcaster.register(emitter)
+
+        broadcaster.broadcast(json("a"))
+        broadcaster.broadcast(json("a", title = "再 publish された同じ記事"))
+        broadcaster.broadcast(json("b"))
+
+        assertEquals(2, emitter.itemCount())
+    }
+
+    @Test
+    fun does_not_replay_old_items_to_a_client_that_connects_later() {
+        val broadcaster = SseBroadcaster()
+        broadcaster.broadcast(json("a"))
+        val emitter = RecordingEmitter()
+        broadcaster.register(emitter)
+
+        broadcaster.broadcast(json("a"))
+
+        assertEquals(0, emitter.itemCount())
+    }
+
+    @Test
+    fun forgets_the_oldest_guid_beyond_the_limit_but_keeps_recently_seen_ones() {
+        val broadcaster = SseBroadcaster()
+        val emitter = RecordingEmitter()
+        broadcaster.register(emitter)
+        (1..5_000).forEach { broadcaster.broadcast(json("g$it")) }
+        // まだフィードに載っている記事は、再 publish されるたびに新しい扱いになる
+        broadcaster.broadcast(json("g1"))
+        assertEquals(5_000, emitter.itemCount())
+
+        broadcaster.broadcast(json("g5001"))
+        broadcaster.broadcast(json("g1"))
+        assertEquals(5_001, emitter.itemCount())
+
+        broadcaster.broadcast(json("g2"))
+        assertEquals(5_002, emitter.itemCount())
     }
 }

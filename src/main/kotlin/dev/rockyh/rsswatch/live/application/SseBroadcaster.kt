@@ -1,5 +1,6 @@
 package dev.rockyh.rsswatch.live.application
 
+import dev.rockyh.rsswatch.shared.contract.RssItem
 import java.util.concurrent.CopyOnWriteArrayList
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -8,6 +9,9 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 /**
  * 接続中の SSE クライアントを管理し、新着 item(JSON)を全クライアントへ配信する。
  * 切断・タイムアウト・送信失敗したクライアントはリストから除去する(要件 4.3)。
+ *
+ * 同じ記事は巡回のたびに再 publish されるため、一度流した guid は送らない(表示が再配信で埋まるのを防ぐ)。
+ * 接続中のクライアントがいない間に流れた記事も「流した」ものとして扱う。
  */
 @Service
 class SseBroadcaster {
@@ -15,6 +19,8 @@ class SseBroadcaster {
     private val log = LoggerFactory.getLogger(javaClass)
 
     private val emitters = CopyOnWriteArrayList<SseEmitter>()
+
+    private val recentGuids = RecentGuids(MAX_RECENT_GUIDS)
 
     /** クライアントを配信対象に登録し、切断時に自動で除去されるよう結線する。 */
     fun register(emitter: SseEmitter): SseEmitter {
@@ -33,8 +39,9 @@ class SseBroadcaster {
         return emitter
     }
 
-    /** 全クライアントへ item イベントを配信する。送信に失敗したクライアントは除去して続行する。 */
+    /** 初めて見る item を全クライアントへ配信する。送信に失敗したクライアントは除去して続行する。 */
     fun broadcast(json: String) {
+        if (isAlreadyBroadcast(json)) return
         for (emitter in emitters) {
             try {
                 emitter.send(SseEmitter.event().name("item").data(json))
@@ -46,4 +53,15 @@ class SseBroadcaster {
     }
 
     fun clientCount(): Int = emitters.size
+
+    /** guid を読み取れないメッセージは判定できないので、従来どおり配信する。 */
+    private fun isAlreadyBroadcast(json: String): Boolean {
+        val guid = runCatching { RssItem.fromJson(json).guid }.getOrNull() ?: return false
+        return !recentGuids.addIfNew(guid)
+    }
+
+    companion object {
+        /** 巡回で繰り返し流れてくる記事の総数(数百件)より十分大きくとる。 */
+        private const val MAX_RECENT_GUIDS = 5_000
+    }
 }

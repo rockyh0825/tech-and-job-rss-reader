@@ -53,14 +53,14 @@ feeds.toml (category = "ai", interval-minutes = 5 | 10)
 
 - **URL を `/news/` で絞ってはいけない**。「Introducing Claude Opus 5.6 and Claude Sonnet 5.6」のリンク先は `/claude-opus-5-6-and-sonnet-5-6`、「Introducing Claude Conjectures」は `/conjectures` で、最も通知したい発表ほど外れる
 - 同じ理由で `sitemap.xml` の `/news/` を見る方式は採らない。`lastmod` は更新日時なので、古い記事の修正と新着も区別できない
-- 記事かどうかは「リンクの中にタイトルと日付がそろっている」ことで判定する。クラス名は改修で変わりやすいので依存しない
+- 記事かどうかは「見出しを含むリンクと日付が、同じカードにそろっている」ことで判定する。実際のページでは日付がリンクの外(`<time>`)にあるため、リンクから外側へたどり、別の記事のリンクが混ざる手前までを 1 枚のカードとみなす。クラス名は改修で変わりやすいので依存しない
 - 日付(`Dec 21, 2026` 形式)は UTC の 0 時として扱う。解釈できなければ `null` とし、即通知の対象から外れる
 - 抽出が 0 件なら例外を投げる(サイト改修の検知。既存の巡回と同じくログに残してスキップする)
 - guid は記事 URL
 
-一覧が JavaScript なしの HTML に含まれるかは未確認。**実装の最初に確かめ、含まれない場合はこの節を見直す**。
+一覧は JavaScript なしの HTML に含まれている(2026-12-24 に確認。30 件を抽出できた)。
 
-`FeedParser` の振り分けは、`feeds.toml` の `type = "rss" | "html"`(省略時 `rss`)で行う。
+`FeedParser` の振り分けは、`feeds.toml` の `type = "rss" | "html"`(省略時 `rss`)で行う(`FeedParserRouter`)。
 
 ### 3. 短い間隔の巡回は別スケジューラにする
 
@@ -96,7 +96,19 @@ interval-minutes = 10
 
 トラフィックを減らす効果は変わらず、再 publish の量も `max-entry-age-days` で絞られる。相手が `ETag` 等を返さなければ、毎回全文を取得する。
 
-ただし、副作用として Web のリアルタイム表示への対策が要る。`live` は届いた item をすべて SSE に流し、画面側も重複を除かずに最新 20 件を並べる。5 分ごとに AI 記事が全件流れると、表示が AI 記事で埋まってしまう。そこで `SseBroadcaster` に、**配信済み guid を直近 5,000 件までメモリに保持し、既に流したものは送らない**処理を加える。既存フィードが 15 分ごとに再表示される現状の挙動も、これで解消する。
+2026-12-24 の実測:
+
+| 情報源 | `ETag` / `Last-Modified` | 1 回の転送量(gzip) |
+|---|---|---|
+| OpenAI | どちらもなし。毎回全文を取得する | 約 154 KB(非圧縮なら約 919 KB) |
+| DeepMind | `ETag` あり。304 を返す | 約 16 KB |
+| Anthropic | どちらもなし。毎回全文を取得する | 約 62 KB(非圧縮なら約 350 KB) |
+
+- gzip を要求すれば OpenAI でも 1 日 約 44 MB に収まるため、5 分間隔のままとする
+- DeepMind は要求しなくても gzip で返すため、展開は必須
+- **OpenAI は CDN のキャッシュを返している**(`Age` が 30 分を超えていた)。5 分間隔で取得しても、キャッシュが更新されるまでの遅れは縮められない
+
+ただし、副作用として Web のリアルタイム表示への対策が要る。`live` は届いた item をすべて SSE に流し、画面側も重複を除かずに最新 20 件を並べる。5 分ごとに AI 記事が全件流れると、表示が AI 記事で埋まってしまう。そこで `SseBroadcaster` に、**配信済み guid を直近 5,000 件までメモリに保持し、既に流したものは送らない**処理を加える。既存フィードが 15 分ごとに再表示される現状の挙動も、これで解消する。接続中の画面がない間に流れた記事も「流した」ものとして扱うため、開いた直後の画面には、次の新着まで何も表示されない。
 
 ### 5. `alert` は `latest` から読み、投稿済みは共有テーブルで見る
 
@@ -104,7 +116,7 @@ interval-minutes = 10
 - 判定(設計判断 1)を先に行い、通ったものだけ `PostedGuidStore.postedGuids(Instant.EPOCH)` を照会する
 - 投稿できたら `markPosted` する。カテゴリが排他なので、既存ダイジェストとは干渉しない(spec `cncf-digest` の設計判断 5 と同じ)
 - 初回起動時は、過去 48 時間以内の該当記事が届く(数件の見込み)。動作確認を兼ねるものとして許容する
-- 投稿後・`markPosted` 前に落ちると同じ記事が 2 度届き得る。取りこぼすよりよいので許容する
+- 投稿後・`markPosted` 前に落ちると同じ記事が 2 度届き得る。取りこぼすよりよいので許容する。`markPosted` だけが失敗した場合は、その guid をメモリに覚えておき、投稿を繰り返さずに記録だけを再試行する
 
 ### 6. 投稿
 
@@ -121,13 +133,14 @@ interval-minutes = 10
 ## 新規・変更ファイル一覧
 
 **新規(main)**
-- `fetch/infrastructure/HtmlListFeedParser.kt`
+- `fetch/infrastructure/HtmlListFeedParser.kt` / `FeedParserRouter.kt`(`type` による振り分け)
 - `fetch/infrastructure/ConditionalFeedClient.kt`(条件付き GET と前回結果の保持)
-- `fetch/domain/FetchBackoff.kt`(次回巡回時刻と、失敗時に間隔を延ばす計算)
+- `fetch/domain/FetchBackoff.kt`(次回巡回時刻と、失敗時に間隔を延ばす計算)/ `FeedThrottledException.kt`(429・403)
 - `fetch/presentation/FastFetchScheduler.kt`
 - `notify/ConditionalOnAiNotifyEnabled.kt`
 - `notify/domain/AiAlertPolicy.kt` / `AiAlertPublisher.kt`
-- `notify/application/SendAiAlertUseCase.kt`
+- `notify/application/SendAiAlertUseCase.kt` / `AiAlertProperties.kt`
+- `live/application/RecentGuids.kt`
 - `notify/infrastructure/AiDiscordWebhookClient.kt`
 - `notify/presentation/AlertConsumer.kt`
 

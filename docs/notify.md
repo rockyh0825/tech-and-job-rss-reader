@@ -4,6 +4,8 @@
 
 このほかに [CNCF ダイジェスト](#cncf-ダイジェスト専用チャンネル)(CNCF フィードの新着を専用チャンネルへ配信)があり、既存ダイジェストとは**独立にオン/オフ**できる。
 
+1 日 1 回のダイジェストとは別に、AI 各社の重要な発表をすぐに届ける [AI ニュースの即時通知](#ai-ニュースの即時通知専用チャンネル)もある。
+
 ## 投稿の形式
 
 投稿は **記事 1 件ごとに 1 通**に分ける。各通に author 見出し(技術名 + 記事言及数)・記事タイトル・「要約」フィールド・記事ページの OGP サムネイル(embed 右上)を載せ、**記事を投稿し終えたら最後にサイト一覧への導線リンクを 1 通**送る。一度通知した記事は二度と載せない(通知済み guid 全件を除外)。実際に投稿できた記事だけを通知済みとして記録するため、投稿済みの記事が翌日重複せず、未投稿の記事は次回の巡回で改めて候補に上がる。
@@ -83,6 +85,33 @@ export RSS_WATCH_NOTIFY_CNCF_DISCORD_WEBHOOK_URL="https://discord.com/api/webhoo
 | `rss-watch.notify.cncf.cta-url` | 通知末尾に添える導線 URL | `https://www.cncf.io/projects/` |
 
 > プロジェクト成熟度の辞書は `keywords/domain/CncfProjects.kt` の手書き管理(graduated はほぼ全件、incubating / sandbox は厳選)。CNCF 側で昇格・アーカイブがあったら行を移す。CNCF カテゴリの記事は既存ダイジェストや `/api/report` には混ざらず、この専用チャンネルと Web UI の CNCF タブ(`GET /api/cncf`。Webhook 未設定でも常に有効)に流れる。
+
+## AI ニュースの即時通知(専用チャンネル)
+
+OpenAI・Google DeepMind・Anthropic の公式発表(`feeds.toml` の `category = "ai"`)を 5〜10 分間隔で巡回し、**重要なものだけ**を専用チャンネルへ 1 件ずつ投稿する。速さを優先し、タイトルとリンクだけを送る(要約・サムネイル・サイト導線は付けない)。他の通知とは独立にオン/オフできる。
+
+次の**すべて**を満たす記事を通知する。
+
+- タイトルに `GPT` / `Gemini` / `Claude` / `Introducing` のいずれかを単語として含む(`ChatGPT` は `GPT` に一致しない)
+- URL が導入事例(`/customer-stories/`)ではない
+- 公開から 48 時間以内(公開日時が不明な記事は通知しない)
+
+```bash
+export RSS_WATCH_NOTIFY_AI_DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/xxxx/wwww"
+```
+
+| 変数 / 設定キー | 意味 | デフォルト |
+|---|---|---|
+| `RSS_WATCH_NOTIFY_AI_DISCORD_WEBHOOK_URL` | AI 用 Discord Webhook URL。**設定時のみ即時通知が有効**(未設定=無効。収集と蓄積は行う) | (未設定) |
+| `rss-watch.notify.ai.alert-keywords` | 通知の対象語(大文字小文字は無視) | `[GPT, Gemini, Claude, Introducing]` |
+| `rss-watch.notify.ai.exclude-url-parts` | URL に含まれていたら通知しない文字列 | `[/customer-stories/]` |
+| `rss-watch.notify.ai.max-age-hours` | 公開からこの時間を過ぎた記事は通知しない(1 以上。0 以下は起動エラー) | `48` |
+
+- 初回の有効化時は、過去 48 時間以内の該当記事が数件届く
+- 投稿に失敗した記事は、次の巡回で同じ記事が流れてきたときに再試行する(公開から 48 時間以内の間)
+- 通知されなかった AI 記事は DB に貯まるが、まとめて届ける AI ダイジェストは未実装
+- OpenAI のフィードは配信元のキャッシュで 30 分以上古いことがあり、その分だけ通知も遅れる
+- Anthropic は RSS がないため、記事一覧ページを読んでいる。サイトの改修で読めなくなると、ログに「一覧ページから記事を抽出できませんでした」と出る(Discord への警告は未実装)
 
 ## フィードバック回収(リアクション・返信)
 

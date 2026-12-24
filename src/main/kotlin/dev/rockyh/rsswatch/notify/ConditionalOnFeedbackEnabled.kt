@@ -7,7 +7,7 @@ import org.springframework.context.annotation.ConfigurationCondition.Configurati
 
 /**
  * フィードバック回収(リアクション・返信の収集)の有効化条件。Bot トークンが設定されていて、かつ
- * どちらかのダイジェスト([ConditionalOnAnyNotifyEnabled])が有効なときだけ Bean を登録する。
+ * いずれかの通知([ConditionalOnAnyNotifyEnabled])が有効なときだけ Bean を登録する。
  *
  * ダイジェスト側の条件も要求するのは、投稿が無ければ回収対象のメッセージが記録されないため
  * (トークンだけ設定しても収集するものが無い)。トークン未設定なら回収一式は Bean 未登録のままで、
