@@ -3,11 +3,12 @@ spring:
     name: tech-and-job-rss-reader
   task:
     scheduling:
-      # 既定は 1 本。FetchScheduler(15分毎の巡回)・DigestScheduler・CncfDigestScheduler が
-      # 共有すると、ダイジェスト投稿(Claude 要約・OGP 取得・Discord へ記事数ぶんの POST)が
-      # 長引く間ほかのジョブごと止まってしまう。3 者を独立させるため 3 本にする
+      # 既定は 1 本。FetchScheduler(15分毎の巡回)・FastFetchScheduler(AI フィードの短間隔巡回)・
+      # DigestScheduler・CncfDigestScheduler が共有すると、ダイジェスト投稿(Claude 要約・OGP 取得・
+      # Discord へ記事数ぶんの POST)や遅いフィードの巡回が長引く間、ほかのジョブごと止まってしまう。
+      # 4 者を独立させるため 4 本にする
       pool:
-        size: 3
+        size: 4
   http:
     client:
       # 自動構成の RestClient.Builder(ClaudeSummarizer / DiscordWebhookClient が使う)は
@@ -72,6 +73,8 @@ rss-watch:
   fetch:
     initial-delay-ms: 10000
     interval-ms: 900000
+    # 独自の巡回間隔(feeds.toml の interval-minutes)を持つフィードの、巡回時刻が来たかを確かめる周期
+    due-check-interval-ms: 60000
     connect-timeout-ms: 10000
     read-timeout-ms: 10000
     # publishedAt がこの日数より古いエントリは publish しない(issue #67。
@@ -139,6 +142,16 @@ rss-watch:
       max-articles: 8
       # 通知末尾に添える導線 URL(CNCF プロジェクト成熟度の一覧)
       cta-url: "https://www.cncf.io/projects/"
+    # AI ニュースの即時通知(spec ai-news-alert)。AI フィード(feeds.toml の category = "ai")の新着のうち、
+    # 重要なものだけを専用チャンネルへ即座に投稿する。
+    # Webhook URL は環境変数 RSS_WATCH_NOTIFY_AI_DISCORD_WEBHOOK_URL で渡し、ここには宣言しない(CNCF 側と同じ規則)。
+    ai:
+      # タイトルにいずれかを含む記事を通知する(単語単位・大文字小文字は無視。ChatGPT は GPT に一致しない)
+      alert-keywords: [GPT, Gemini, Claude, Introducing]
+      # URL にいずれかを含む記事は通知しない(導入事例)
+      exclude-url-parts: [/customer-stories/]
+      # 公開からこの時間を過ぎた記事は通知しない(初回起動時に過去記事が一斉に届くのを防ぐ。1 以上)
+      max-age-hours: 48
     ogp:
       # 記事ページから og:image を取りに行くときの上限。応答しない記事ページで
       # ダイジェスト投稿全体が止まらないよう、短めのタイムアウトと本文サイズ上限を置く。

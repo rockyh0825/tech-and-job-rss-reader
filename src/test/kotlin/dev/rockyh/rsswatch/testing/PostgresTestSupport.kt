@@ -21,7 +21,10 @@ import org.testcontainers.utility.DockerImageName
  */
 object SharedPostgresContainer {
     val instance: PostgreSQLContainer<*> by lazy {
-        PostgreSQLContainer(DockerImageName.parse("postgres:17-alpine")).also { it.start() }
+        PostgreSQLContainer(DockerImageName.parse("postgres:17-alpine"))
+            // キャッシュされた Spring コンテキストがそれぞれ接続プール(10 本)を持ち続けるため、既定の 100 では足りない
+            .apply { setCommand("postgres", "-c", "fsync=off", "-c", "max_connections=300") }
+            .also { it.start() }
     }
 }
 

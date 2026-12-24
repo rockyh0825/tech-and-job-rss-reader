@@ -1,8 +1,10 @@
 package dev.rockyh.rsswatch.fetch.infrastructure
 
 import dev.rockyh.rsswatch.fetch.domain.FeedDefinition
+import dev.rockyh.rsswatch.fetch.domain.FeedType
 import dev.rockyh.rsswatch.shared.contract.ItemCategory
 import java.nio.file.Path
+import java.time.Duration
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertContains
@@ -150,13 +152,58 @@ class FeedConfigLoaderTest {
         assertContains(exception.message.orEmpty(), "news", message = "message should include the invalid category")
     }
 
+    private fun aiFeed(extra: String): Path =
+        tomlFile("[[feeds]]\nname = \"X\"\nurl = \"https://x.example\"\ncategory = \"ai\"\n$extra")
+
+    @Test
+    fun parses_type_and_interval_minutes() {
+        val feed = loader.load(aiFeed("type = \"html\"\ninterval-minutes = 10")).single()
+
+        assertEquals(
+            FeedDefinition("X", "https://x.example", ItemCategory.AI, FeedType.HTML, Duration.ofMinutes(10)),
+            feed,
+        )
+    }
+
+    @Test
+    fun defaults_to_rss_without_its_own_interval() {
+        val feed = loader.load(aiFeed("")).single()
+
+        assertEquals(FeedType.RSS, feed.type)
+        assertEquals(null, feed.interval)
+    }
+
+    @Test
+    fun throws_when_type_is_invalid() {
+        val exception = assertThrows<IllegalArgumentException> { loader.load(aiFeed("type = \"json\"")) }
+
+        assertContains(exception.message.orEmpty(), "json")
+    }
+
+    @Test
+    fun throws_when_interval_minutes_is_not_positive() {
+        val exception = assertThrows<IllegalArgumentException> { loader.load(aiFeed("interval-minutes = 0")) }
+
+        assertContains(exception.message.orEmpty(), "interval-minutes")
+    }
+
     @Test
     fun parses_the_bundled_feeds_toml() {
         val feeds = loader.load(Path.of("feeds.toml"))
 
-        assertEquals(12, feeds.size)
+        assertEquals(15, feeds.size)
         assertEquals(7, feeds.count { it.category == ItemCategory.TECH })
         assertEquals(3, feeds.count { it.category == ItemCategory.JOBS })
         assertEquals(2, feeds.count { it.category == ItemCategory.CNCF })
+        // AI フィードだけが独自の巡回間隔を持つ(他は従来どおり 15 分の巡回に乗る)
+        assertEquals(
+            mapOf(
+                "OpenAI News" to Duration.ofMinutes(5),
+                "Google DeepMind Blog" to Duration.ofMinutes(5),
+                "Anthropic News" to Duration.ofMinutes(10),
+            ),
+            feeds.filter { it.category == ItemCategory.AI }.associate { it.name to it.interval },
+        )
+        assertEquals(3, feeds.count { it.interval != null })
     }
 }

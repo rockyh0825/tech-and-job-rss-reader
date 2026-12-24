@@ -1,9 +1,12 @@
 package dev.rockyh.rsswatch.notify.presentation
 
+import dev.rockyh.rsswatch.notify.application.AiAlertProperties
 import dev.rockyh.rsswatch.notify.application.BuildCncfDigestUseCase
 import dev.rockyh.rsswatch.notify.application.BuildDigestUseCase
 import dev.rockyh.rsswatch.notify.application.CollectFeedbackUseCase
+import dev.rockyh.rsswatch.notify.application.SendAiAlertUseCase
 import dev.rockyh.rsswatch.notify.domain.NotifyInterests
+import dev.rockyh.rsswatch.notify.infrastructure.AiDiscordWebhookClient
 import dev.rockyh.rsswatch.notify.infrastructure.ClaudeSummarizer
 import dev.rockyh.rsswatch.notify.infrastructure.CncfDiscordWebhookClient
 import dev.rockyh.rsswatch.notify.infrastructure.DiscordBotClient
@@ -14,6 +17,7 @@ import dev.rockyh.rsswatch.notify.infrastructure.FeaturedTechRepository
 import dev.rockyh.rsswatch.notify.infrastructure.OgpThumbnailResolver
 import dev.rockyh.rsswatch.notify.infrastructure.PostedGuidRepository
 import dev.rockyh.rsswatch.testing.PostgresTestConfiguration
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
@@ -27,6 +31,7 @@ private const val KAFKA_OFF = "spring.kafka.bootstrap-servers=localhost:1"
 private const val FETCH_OFF = "rss-watch.fetch.initial-delay-ms=3600000"
 private const val TECH_WEBHOOK = "rss-watch.notify.discord-webhook-url=https://discord.example/webhook/abc"
 private const val CNCF_WEBHOOK = "rss-watch.notify.cncf.discord-webhook-url=https://discord.example/webhook/cncf"
+private const val AI_WEBHOOK = "rss-watch.notify.ai.discord-webhook-url=https://discord.example/webhook/ai"
 private const val FEEDBACK_BOT_TOKEN = "rss-watch.notify.feedback.bot-token=token-x"
 
 private fun ApplicationContext.has(type: Class<*>): Boolean = getBeanNamesForType(type).isNotEmpty()
@@ -134,6 +139,47 @@ class CncfNotifyOnlyEnabledTest {
     }
 }
 
+/** AI 側の Webhook URL のみ設定時は、即時通知 + 共有部品だけが登録され、ダイジェスト固有の Bean は登録されない。 */
+@SpringBootTest(properties = [FETCH_OFF, KAFKA_OFF, AI_WEBHOOK])
+@Import(PostgresTestConfiguration::class)
+class AiNotifyOnlyEnabledTest {
+
+    @Autowired
+    lateinit var context: ApplicationContext
+
+    @Autowired
+    lateinit var aiAlertProperties: AiAlertProperties
+
+    @Test
+    fun registers_ai_alert_beans_and_shared_beans() {
+        assertTrue(context.has(AlertConsumer::class.java))
+        assertTrue(context.has(SendAiAlertUseCase::class.java))
+        assertTrue(context.has(AiDiscordWebhookClient::class.java))
+        assertTrue(context.has(PostedGuidRepository::class.java))
+        assertTrue(context.has(DiscordMessageRepository::class.java))
+    }
+
+    @Test
+    fun does_not_register_digest_beans() {
+        assertFalse(context.has(DigestScheduler::class.java))
+        assertFalse(context.has(BuildDigestUseCase::class.java))
+        assertFalse(context.has(CncfDigestScheduler::class.java))
+        assertFalse(context.has(BuildCncfDigestUseCase::class.java))
+    }
+
+    @Test
+    fun binds_the_alert_rule_from_application_yml() {
+        assertEquals(
+            AiAlertProperties(
+                alertKeywords = listOf("GPT", "Gemini", "Claude", "Introducing"),
+                excludeUrlParts = listOf("/customer-stories/"),
+                maxAgeHours = 48,
+            ),
+            aiAlertProperties,
+        )
+    }
+}
+
 /** 両方の Webhook URL 設定時は、両ダイジェストの Bean が登録される。 */
 @SpringBootTest(properties = [FETCH_OFF, KAFKA_OFF, TECH_WEBHOOK, CNCF_WEBHOOK])
 @Import(PostgresTestConfiguration::class)
@@ -177,5 +223,8 @@ class NotifyDisabledTest {
         assertFalse(context.has(CncfDigestScheduler::class.java))
         assertFalse(context.has(BuildCncfDigestUseCase::class.java))
         assertFalse(context.has(CncfDiscordWebhookClient::class.java))
+        assertFalse(context.has(AlertConsumer::class.java))
+        assertFalse(context.has(SendAiAlertUseCase::class.java))
+        assertFalse(context.has(AiDiscordWebhookClient::class.java))
     }
 }

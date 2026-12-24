@@ -10,7 +10,8 @@ Kotlin + Spring Boot + Apache Kafka によるイベント駆動構成で、自�
 fetcher (@Scheduled + Rome + キーワード抽出)
    └─ publish → Kafka topic: rss.items
                    ├─ sink consumer  → PostgreSQL(冪等書き込み)→ レポート / 集計 API
-                   └─ live consumer  → SSE → ブラウザ(リアルタイム新着)
+                   ├─ live consumer  → SSE → ブラウザ(リアルタイム新着)
+                   └─ alert consumer → AI 各社の重要な発表だけを Discord へ即時通知
 
 notifier (@Scheduled デフォルト毎朝8:00 / CNCF ダイジェストは 8:10)
    ├─ デイリーダイジェスト: PostgreSQL(記事で言及の多い注目技術 × その技術の記事)集計
@@ -19,7 +20,7 @@ notifier (@Scheduled デフォルト毎朝8:00 / CNCF ダイジェストは 8:10
 ```
 
 - **クロスリンク(目玉機能)**: 記事・求人から技術キーワードを辞書ベースで抽出し、「記事で言及回数の多い技術」ランキングと「その技術の記事」を一画面に並べる
-- 同じ topic を sink / live の 2 つの consumer group が独立オフセットで読むのが構成の核
+- 同じ topic を sink / live / alert の 3 つの consumer group が独立オフセットで読むのが構成の核
 
 ## クイックスタート(ローカル開発)
 
@@ -52,7 +53,9 @@ PostgreSQL のスキーマは初回起動時に Flyway が自動で作成する(
 [[feeds]]
 name = "フィード名"
 url = "https://example.com/feed"
-category = "tech"   # "tech"(技術記事)/ "jobs"(求人)/ "cncf"(CNCF 関連。専用ダイジェストで配信)
+category = "tech"   # "tech"(技術記事)/ "jobs"(求人)/ "cncf"(CNCF 関連。専用ダイジェストで配信)/ "ai"(AI 各社の公式発表。重要なものを即時通知)
+# type = "html"          # RSS のないサイトの記事一覧ページを読む場合(省略時は "rss")
+# interval-minutes = 5   # 個別の巡回間隔(省略時は全体共通の 15 分)
 ```
 
 > 自宅サーバーの `feeds.toml` はデプロイのたびにリポジトリの内容で上書きされる。サーバー上で直接編集せず、リポジトリ側を変更して main にマージすること。
@@ -62,7 +65,7 @@ category = "tech"   # "tech"(技術記事)/ "jobs"(求人)/ "cncf"(CNCF 関連�
 | ドキュメント | 内容 |
 |---|---|
 | [docs/home-server.md](docs/home-server.md) | 自宅サーバーでの常駐運用(systemd + `/etc/rss-watch.env`)・観測(Prometheus + Grafana + Tempo)・自動デプロイ(GitHub Actions self-hosted runner) |
-| [docs/notify.md](docs/notify.md) | デイリーダイジェスト・CNCF ダイジェスト(Discord 通知)の挙動と設定 |
+| [docs/notify.md](docs/notify.md) | デイリーダイジェスト・CNCF ダイジェスト・AI ニュースの即時通知(Discord 通知)の挙動と設定 |
 | [docs/public-access.md](docs/public-access.md) | Cloudflare Tunnel + Access による外部公開と、オリジンでの JWT 検証(任意ハードニング) |
 | [docs/verification.md](docs/verification.md) | ローカルでのパイプライン動作確認(手動 E2E)手順 |
 
@@ -86,3 +89,4 @@ MVP 実装完了(Task 1〜12。内訳は [mvp-rss-pipeline/tasks.md](.spec-workf
 SQLite → PostgreSQL 移行完了(内訳は [postgres-migration/tasks.md](.spec-workflow/specs/postgres-migration/tasks.md))。
 デイリーダイジェスト(Discord 通知)実装完了(内訳は [discord-notifier/tasks.md](.spec-workflow/specs/discord-notifier/tasks.md))。
 CNCF 特化ダイジェスト実装完了([issue #46](https://github.com/rockyh0825/tech-and-job-rss-reader/issues/46))。
+AI ニュースの即時通知を実装(フェーズ 1。AI ダイジェストと取得失敗の警告は未着手。[ai-news-alert](.spec-workflow/specs/ai-news-alert/requirements.md))。

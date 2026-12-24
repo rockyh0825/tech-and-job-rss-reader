@@ -1,6 +1,6 @@
 # Requirements Document
 
-> ステータス: 方針ドラフト(2026-12-23)。未実装。
+> ステータス: フェーズ 1 を実装済み(2026-12-25)。フェーズ 2 以降は未着手。
 
 ## Introduction
 
@@ -139,5 +139,6 @@ design.md を書くときに必ず扱うこと。
 
 ## 未決事項
 
-- [ ] OpenAI・DeepMind のフィードが `ETag` / `Last-Modified` に対応しているか
-- [ ] Anthropic の一覧ページを jsoup(JavaScript 実行なし)で取得しても、記事の一覧が HTML に含まれるか
+- [x] OpenAI・DeepMind のフィードが `ETag` / `Last-Modified` に対応しているか → DeepMind のみ `ETag` に対応(design.md 設計判断 4)
+- [x] Anthropic の一覧ページを jsoup(JavaScript 実行なし)で取得しても、記事の一覧が HTML に含まれるか → 含まれる(design.md 設計判断 2)
+- [ ] OpenAI のフィードは CDN のキャッシュで 30 分以上古いことがある。通知の遅れが問題になるなら、別の取得方法を検討する

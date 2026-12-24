@@ -49,6 +49,8 @@ ANTHROPIC_API_KEY=sk-ant-...
 
 # CNCF ダイジェストも使う場合(専用チャンネルの Webhook。詳細は docs/notify.md)
 RSS_WATCH_NOTIFY_CNCF_DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/xxxx/zzzz
+# AI ニュースの即時通知も使う場合(専用チャンネルの Webhook。詳細は docs/notify.md)
+RSS_WATCH_NOTIFY_AI_DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/xxxx/wwww
 
 # 配信時刻を変える場合(Spring cron 6 フィールド「秒 分 時 日 月 曜日」)
 RSS_WATCH_NOTIFY_CRON="0 0 8 * * *"

@@ -66,7 +66,8 @@ class DiscordPoster(
     /** 投稿 1 通ぶんの単位。[guid] は投稿できた記事の記録([PostOutcome.postedGuids])に使う。 */
     data class ArticlePost(val guid: String, val embed: Embed)
 
-    fun postArticles(posts: List<ArticlePost>, ctaEmbed: Embed): PostOutcome {
+    /** [ctaEmbed] が null なら導線を送らない(記事だけを届ける即時通知用)。 */
+    fun postArticles(posts: List<ArticlePost>, ctaEmbed: Embed?): PostOutcome {
         val postedGuids = mutableListOf<String>()
         val postedMessages = mutableListOf<DiscordMessageRef>()
         for (post in posts) {
@@ -93,6 +94,8 @@ class DiscordPoster(
 
         // 記事が 1 件も無ければ導線だけ送っても意味がない。
         if (postedGuids.isEmpty()) return PostOutcome(emptyList())
+
+        if (ctaEmbed == null) return PostOutcome(postedGuids, failure = null, postedMessages = postedMessages)
 
         // 打ち切らずに最後まで走り切り、かつ 1 件以上投稿できたので導線を送る。
         // スキップした記事があっても送る: スキップぶんは翌日また試すが、それが通るまで導線を

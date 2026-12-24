@@ -21,7 +21,7 @@ tech-and-job-rss-reader/
 │   ├── prometheus/          # Prometheus の scrape 設定(prometheus.yml)
 │   ├── tempo/               # Tempo(トレースバックエンド)の設定(tempo.yml)
 │   └── grafana/provisioning/  # Grafana の datasource・ダッシュボード定義(コミット対象)
-├── feeds.toml               # 収集フィード定義(category = "tech" | "jobs")
+├── feeds.toml               # 収集フィード定義(category = "tech" | "jobs" | "cncf" | "ai")
 ├── build.gradle.kts
 ├── settings.gradle.kts
 └── src/
@@ -35,7 +35,7 @@ tech-and-job-rss-reader/
     │   │   │   ├── KeywordExtractionPort.kt   # fetch → keywords
     │   │   │   └── ArchiveQueryPort.kt        # report → archive
     │   │   ├── fetch/                   # feature: RSS 収集
-    │   │   │   ├── presentation/        # FetchScheduler(@Scheduled 起動)
+    │   │   │   ├── presentation/        # FetchScheduler・FastFetchScheduler(@Scheduled 起動)
     │   │   │   ├── application/         # FetchFeedsUseCase
     │   │   │   ├── domain/              # FeedDefinition(フィード定義とカテゴリのルール)
     │   │   │   └── infrastructure/      # FeedConfigLoader(feeds.toml)・RomeFeedParser・KafkaItemPublisher
