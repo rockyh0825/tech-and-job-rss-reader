@@ -4,17 +4,22 @@ import dev.rockyh.rsswatch.capabilities.KeywordExtractionPort
 import dev.rockyh.rsswatch.fetch.domain.FeedConfigSource
 import dev.rockyh.rsswatch.fetch.domain.FeedDefinition
 import dev.rockyh.rsswatch.fetch.domain.FeedParser
+import dev.rockyh.rsswatch.fetch.domain.FeedThrottledException
+import dev.rockyh.rsswatch.fetch.domain.FetchBackoff
 import dev.rockyh.rsswatch.fetch.domain.ItemPublisher
 import dev.rockyh.rsswatch.fetch.domain.ParsedEntry
 import dev.rockyh.rsswatch.shared.contract.RssItem
 import java.time.Clock
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 
 /**
- * 全フィードを巡回し、パース → キーワード抽出 → publish する(パイプラインの入口)。
+ * フィードを巡回し、パース → キーワード抽出 → publish する(パイプラインの入口)。
+ * 独自の巡回間隔を持つフィードは [fetchDue]、それ以外は [fetchAll] が担当する。応答の遅いフィードが
+ * 1 つあると同じ巡回の後続が待たされるため、短い間隔で見たいフィードを別の巡回に分けている。
  * 個別フィードの失敗はログを残してスキップし、残りのフィードの巡回を継続する(要件 1.3)。
  *
  * publishedAt が [maxEntryAgeDays] 日より古いエントリは publish しない(issue #67)。
@@ -38,14 +43,46 @@ class FetchFeedsUseCase(
 
     private val log = LoggerFactory.getLogger(javaClass)
 
+    /** 次回の巡回時刻(キーはフィードの URL)。再起動直後に全件巡回しても害はないため、メモリにだけ持つ。 */
+    private val backoffs = ConcurrentHashMap<String, FetchBackoff>()
+
+    /** 独自の巡回間隔を持たない全フィードを巡回する。 */
     fun fetchAll() {
-        feedConfigSource.feeds().forEach { feed ->
+        feedConfigSource.feeds().filter { it.interval == null }.forEach { feed ->
             try {
                 fetchOne(feed)
             } catch (e: Exception) {
-                log.warn("フィード「{}」の巡回に失敗したためスキップします: {}", feed.name, e.message, e)
+                logSkipped(feed, e)
             }
         }
+    }
+
+    /** 独自の巡回間隔を持つフィードのうち、巡回時刻が来たものだけを巡回する。 */
+    fun fetchDue() {
+        feedConfigSource.feeds().forEach { feed ->
+            val interval = feed.interval ?: return@forEach
+            val backoff = backoffs[feed.url] ?: FetchBackoff()
+            if (backoff.isDue(clock.instant())) {
+                backoffs[feed.url] = fetchWithBackoff(feed, interval, backoff)
+            }
+        }
+    }
+
+    private fun fetchWithBackoff(feed: FeedDefinition, interval: Duration, backoff: FetchBackoff): FetchBackoff =
+        try {
+            fetchOne(feed)
+            backoff.afterSuccess(clock.instant(), interval)
+        } catch (e: FeedThrottledException) {
+            backoff.afterThrottled(clock.instant(), interval, e.retryAfter).also {
+                log.warn("フィード「{}」の巡回間隔を延ばします(次回: {}): {}", feed.name, it.nextFetchAt, e.message)
+            }
+        } catch (e: Exception) {
+            logSkipped(feed, e)
+            backoff.afterFailure(clock.instant(), interval)
+        }
+
+    private fun logSkipped(feed: FeedDefinition, e: Exception) {
+        log.warn("フィード「{}」の巡回に失敗したためスキップします: {}", feed.name, e.message, e)
     }
 
     private fun fetchOne(feed: FeedDefinition) {

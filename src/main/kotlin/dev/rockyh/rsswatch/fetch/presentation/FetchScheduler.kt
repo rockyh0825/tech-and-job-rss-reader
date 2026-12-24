@@ -4,7 +4,7 @@ import dev.rockyh.rsswatch.fetch.application.FetchFeedsUseCase
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 
-/** 設定間隔で全フィードの巡回を起動する入力アダプタ(要件 1.1)。 */
+/** 設定間隔で、独自の巡回間隔を持たない全フィードの巡回を起動する入力アダプタ(要件 1.1)。 */
 @Component
 class FetchScheduler(
     private val fetchFeedsUseCase: FetchFeedsUseCase,

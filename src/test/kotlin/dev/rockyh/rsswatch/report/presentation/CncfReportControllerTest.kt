@@ -42,7 +42,7 @@ class CncfReportControllerTest {
             receivedDays += days
             return when (category) {
                 ItemCategory.CNCF -> listOf(rssItem("cncf-1", title = "Kepler saves watts"))
-                ItemCategory.TECH, ItemCategory.JOBS -> emptyList()
+                ItemCategory.TECH, ItemCategory.JOBS, ItemCategory.AI -> emptyList()
             }
         }
     }

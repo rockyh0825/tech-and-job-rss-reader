@@ -20,7 +20,7 @@ import org.junit.jupiter.api.io.TempDir
 
 class RomeFeedParserTest {
 
-    private val parser = RomeFeedParser()
+    private val parser = RomeFeedParser(ConditionalFeedClient())
 
     @TempDir
     lateinit var tempDir: Path
@@ -169,7 +169,7 @@ class RomeFeedParserTest {
         server.executor = Executors.newSingleThreadExecutor()
         server.start()
         try {
-            val shortTimeoutParser = RomeFeedParser(connectTimeoutMs = 200, readTimeoutMs = 200)
+            val shortTimeoutParser = RomeFeedParser(ConditionalFeedClient(connectTimeoutMs = 200, readTimeoutMs = 200))
             val feed =
                 FeedDefinition(
                     "ハングするフィード",

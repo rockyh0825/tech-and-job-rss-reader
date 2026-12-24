@@ -4,12 +4,15 @@ import dev.rockyh.rsswatch.capabilities.KeywordExtractionPort
 import dev.rockyh.rsswatch.fetch.domain.FeedConfigSource
 import dev.rockyh.rsswatch.fetch.domain.FeedDefinition
 import dev.rockyh.rsswatch.fetch.domain.FeedParser
+import dev.rockyh.rsswatch.fetch.domain.FeedThrottledException
 import dev.rockyh.rsswatch.fetch.domain.ItemPublisher
 import dev.rockyh.rsswatch.fetch.domain.ParsedEntry
 import dev.rockyh.rsswatch.shared.contract.ItemCategory
 import dev.rockyh.rsswatch.shared.contract.RssItem
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -296,5 +299,131 @@ class FetchFeedsUseCaseTest {
         useCase.fetchAll()
 
         assertEquals(emptyList(), publisher.published)
+    }
+
+    // ---- 独自の巡回間隔を持つフィード(fetchDue) ----
+
+    private class MutableClock(var now: Instant) : Clock() {
+        override fun instant(): Instant = now
+
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+
+        override fun withZone(zone: ZoneId): Clock = this
+
+        fun advance(minutes: Long) {
+            now = now.plus(Duration.ofMinutes(minutes))
+        }
+    }
+
+    /** 巡回されたフィード名を記録し、指定された例外を投げるパーサ。 */
+    private class RecordingParser(var errors: Map<String, Exception> = emptyMap()) : FeedParser {
+        val fetched = mutableListOf<String>()
+
+        override fun parse(feed: FeedDefinition): List<ParsedEntry> {
+            fetched += feed.name
+            errors[feed.name]?.let { throw it }
+            return emptyList()
+        }
+
+        fun drain(): List<String> = fetched.toList().also { fetched.clear() }
+    }
+
+    private val openAi =
+        FeedDefinition("OpenAI", "https://openai.example/rss", ItemCategory.AI, interval = Duration.ofMinutes(5))
+    private val anthropic =
+        FeedDefinition("Anthropic", "https://anthropic.example/news", ItemCategory.AI, interval = Duration.ofMinutes(10))
+
+    private fun useCaseOf(parser: FeedParser, clock: Clock, vararg feeds: FeedDefinition) =
+        FetchFeedsUseCase(
+            FakeFeedConfigSource(feeds.toList()),
+            parser,
+            RecordingPublisher(),
+            RecordingKeywordPort(),
+            clock,
+        )
+
+    @Test
+    fun feeds_with_their_own_interval_are_fetched_only_by_the_fast_cycle() {
+        val parser = RecordingParser()
+        val useCase = useCaseOf(parser, clock, techFeed, openAi)
+
+        useCase.fetchAll()
+        assertEquals(listOf("Zenn"), parser.drain())
+
+        useCase.fetchDue()
+        assertEquals(listOf("OpenAI"), parser.drain())
+    }
+
+    @Test
+    fun fetches_each_feed_again_only_after_its_own_interval() {
+        val clock = MutableClock(fixedNow)
+        val parser = RecordingParser()
+        val useCase = useCaseOf(parser, clock, openAi, anthropic)
+        useCase.fetchDue()
+        assertEquals(listOf("OpenAI", "Anthropic"), parser.drain())
+
+        clock.advance(4)
+        useCase.fetchDue()
+        assertEquals(emptyList(), parser.drain())
+
+        clock.advance(1)
+        useCase.fetchDue()
+        assertEquals(listOf("OpenAI"), parser.drain())
+
+        clock.advance(5)
+        useCase.fetchDue()
+        assertEquals(listOf("OpenAI", "Anthropic"), parser.drain())
+    }
+
+    @Test
+    fun backs_off_only_the_throttled_feed_and_recovers_after_a_success() {
+        val clock = MutableClock(fixedNow)
+        val parser = RecordingParser(mapOf("OpenAI" to FeedThrottledException(429, retryAfter = null)))
+        val useCase = useCaseOf(parser, clock, openAi, anthropic)
+        useCase.fetchDue()
+        assertEquals(listOf("OpenAI", "Anthropic"), parser.drain())
+
+        clock.advance(5)
+        useCase.fetchDue()
+        assertEquals(emptyList(), parser.drain())
+
+        parser.errors = emptyMap()
+        clock.advance(5)
+        useCase.fetchDue()
+        assertEquals(listOf("OpenAI", "Anthropic"), parser.drain())
+
+        clock.advance(5)
+        useCase.fetchDue()
+        assertEquals(listOf("OpenAI"), parser.drain())
+    }
+
+    @Test
+    fun retries_an_ordinary_failure_at_the_usual_interval_without_affecting_other_feeds() {
+        val clock = MutableClock(fixedNow)
+        val parser = RecordingParser(mapOf("OpenAI" to RuntimeException("boom")))
+        val useCase = useCaseOf(parser, clock, openAi, anthropic)
+        useCase.fetchDue()
+        assertEquals(listOf("OpenAI", "Anthropic"), parser.drain())
+
+        clock.advance(5)
+        useCase.fetchDue()
+        assertEquals(listOf("OpenAI"), parser.drain())
+    }
+
+    @Test
+    fun honours_a_retry_after_longer_than_the_backoff() {
+        val clock = MutableClock(fixedNow)
+        val parser = RecordingParser(mapOf("OpenAI" to FeedThrottledException(429, Duration.ofMinutes(60))))
+        val useCase = useCaseOf(parser, clock, openAi)
+        useCase.fetchDue()
+        parser.drain()
+
+        clock.advance(59)
+        useCase.fetchDue()
+        assertEquals(emptyList(), parser.drain())
+
+        clock.advance(1)
+        useCase.fetchDue()
+        assertEquals(listOf("OpenAI"), parser.drain())
     }
 }

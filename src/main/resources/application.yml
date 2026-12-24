@@ -3,11 +3,12 @@ spring:
     name: tech-and-job-rss-reader
   task:
     scheduling:
-      # 既定は 1 本。FetchScheduler(15分毎の巡回)・DigestScheduler・CncfDigestScheduler が
-      # 共有すると、ダイジェスト投稿(Claude 要約・OGP 取得・Discord へ記事数ぶんの POST)が
-      # 長引く間ほかのジョブごと止まってしまう。3 者を独立させるため 3 本にする
+      # 既定は 1 本。FetchScheduler(15分毎の巡回)・FastFetchScheduler(AI フィードの短間隔巡回)・
+      # DigestScheduler・CncfDigestScheduler が共有すると、ダイジェスト投稿(Claude 要約・OGP 取得・
+      # Discord へ記事数ぶんの POST)や遅いフィードの巡回が長引く間、ほかのジョブごと止まってしまう。
+      # 4 者を独立させるため 4 本にする
       pool:
-        size: 3
+        size: 4
   http:
     client:
       # 自動構成の RestClient.Builder(ClaudeSummarizer / DiscordWebhookClient が使う)は
@@ -72,6 +73,8 @@ rss-watch:
   fetch:
     initial-delay-ms: 10000
     interval-ms: 900000
+    # 独自の巡回間隔(feeds.toml の interval-minutes)を持つフィードの、巡回時刻が来たかを確かめる周期
+    due-check-interval-ms: 60000
     connect-timeout-ms: 10000
     read-timeout-ms: 10000
     # publishedAt がこの日数より古いエントリは publish しない(issue #67。

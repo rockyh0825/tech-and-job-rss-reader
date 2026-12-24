@@ -1,5 +1,8 @@
 # 収集するフィードの設定
-# category は "tech"(技術記事)/ "jobs"(求人)/ "cncf"(CNCF 関連。専用ダイジェストで配信)のいずれか。
+# category は "tech"(技術記事)/ "jobs"(求人)/ "cncf"(CNCF 関連。専用ダイジェストで配信)/
+# "ai"(AI 各社の公式発表。重要なものを即時通知)のいずれか。
+# type は "rss"(省略時)/ "html"(RSS のないサイトの記事一覧ページ)。
+# interval-minutes を指定したフィードは、その間隔で個別に巡回する(省略時は全体共通の 15 分)。
 # 行を追加するだけでフィードを増やせます。
 # フィードの選定基準と実測値(件/日・辞書ヒット率)は issue #65 を参照。
 
@@ -74,3 +77,25 @@ category = "cncf"
 name = "Kubernetes Blog"
 url = "https://kubernetes.io/feed.xml"
 category = "cncf"
+
+# ---- AI 系(spec ai-news-alert。専用の Discord チャンネルへ即時通知)----
+
+[[feeds]]
+name = "OpenAI News"
+url = "https://openai.com/news/rss.xml"
+category = "ai"
+interval-minutes = 5
+
+[[feeds]]
+name = "Google DeepMind Blog"
+url = "https://deepmind.google/blog/rss.xml"
+category = "ai"
+interval-minutes = 5
+
+# Anthropic は RSS を配信していないため、記事一覧ページを読む
+[[feeds]]
+name = "Anthropic News"
+url = "https://www.anthropic.com/news"
+category = "ai"
+type = "html"
+interval-minutes = 10
