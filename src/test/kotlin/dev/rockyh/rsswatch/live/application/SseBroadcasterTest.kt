@@ -127,7 +127,22 @@ class SseBroadcasterTest {
     }
 
     @Test
-    fun does_not_replay_old_items_to_a_client_that_connects_later() {
+    fun sends_the_latest_items_in_order_to_a_client_that_connects_later() {
+        val broadcaster = SseBroadcaster()
+        (1..25).forEach { broadcaster.broadcast(json("g$it")) }
+        val emitter = RecordingEmitter()
+
+        broadcaster.register(emitter)
+
+        // 画面に並ぶ件数(20 件)だけを、古い順に送る
+        assertEquals(
+            (6..25).map { "g$it" },
+            emitter.sentData.drop(1).map { Regex("\"guid\":\"(g\\d+)\"").find(it)!!.groupValues[1] },
+        )
+    }
+
+    @Test
+    fun does_not_send_an_item_again_after_replaying_it() {
         val broadcaster = SseBroadcaster()
         broadcaster.broadcast(json("a"))
         val emitter = RecordingEmitter()
@@ -135,7 +150,7 @@ class SseBroadcasterTest {
 
         broadcaster.broadcast(json("a"))
 
-        assertEquals(0, emitter.itemCount())
+        assertEquals(1, emitter.itemCount())
     }
 
     @Test

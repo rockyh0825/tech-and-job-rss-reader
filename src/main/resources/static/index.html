@@ -323,9 +323,13 @@
         return;
       }
       const list = document.getElementById("live-list");
+      // 再接続時は直近の記事がまとめて届き直すため、表示済みのものは飛ばす
+      if ([...list.children].some((li) => li.dataset.guid === item.guid)) return;
       const placeholder = list.querySelector(".empty");
       if (placeholder) placeholder.remove();
-      list.prepend(itemLi(item));
+      const li = itemLi(item);
+      li.dataset.guid = item.guid;
+      list.prepend(li);
       while (list.children.length > 20) list.lastChild.remove();
     });
   }
