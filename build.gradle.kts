@@ -21,6 +21,10 @@ repositories {
     mavenCentral()
 }
 
+// Boot 3.5.6 の BOM が指す 1.21.3 は、CI(ubuntu-latest)の新しい Docker に接続できない。
+// Boot 側の版がこれ以上になったら外してよい
+extra["testcontainers.version"] = "1.21.4"
+
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-web")
     // メトリクス公開(/actuator/prometheus)。エンドポイント計装は Actuator/Micrometer の自動計装に任せる
